@@ -65,7 +65,7 @@ class OpenMeteo(Connector):
 class Frankfurter(Connector):
     name = "frankfurter"
     label = "Frankfurter FX rates"
-    url = "https://api.frankfurter.app/latest?from=USD&to=INR"
+    url = "https://api.frankfurter.dev/v1/latest?from=USD&to=INR"
 
     def validate(self, data: Any) -> str:
         rate = data["rates"]["INR"]
