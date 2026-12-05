@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Integration Health Monitor</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --text:#e7e9ee; --muted:#8b93a3;
+          --ok:#3ecf8e; --bad:#f2555a; --warn:#f5a524; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:960px; margin:0 auto; padding:32px 20px 48px; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  .bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:20px; }
+  .pill { padding:4px 12px; border-radius:999px; background:var(--card); border:1px solid var(--line); font-weight:600; }
+  button { background:var(--text); color:var(--bg); border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .links a { color:var(--muted); margin-right:12px; font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .name { font-weight:600; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; margin-right:8px; }
+  .ok { background:var(--ok); } .bad { background:var(--bad); }
+  .tag { font-size:12px; padding:2px 8px; border-radius:6px; border:1px solid var(--line); color:var(--muted); }
+  .tag.open { color:var(--bad); border-color:var(--bad); } .tag.half_open { color:var(--warn); border-color:var(--warn); }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:12px 0 0; font-size:14px; }
+  dt { color:var(--muted); } dd { margin:0; word-break:break-word; }
+  .fail { margin-top:10px; font-size:13px; color:var(--bad); }
+  footer { color:var(--muted); font-size:13px; margin-top:28px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Integration Health Monitor</h1>
+  <p class="sub">Live checks of four third-party APIs, each behind retries with backoff and its own circuit breaker.</p>
+  <div class="bar">
+    <span class="pill" id="summary">Checking…</span>
+    <button id="refresh">Run checks now</button>
+    <span class="links"><a href="/api/status">/api/status</a><a href="/metrics">/metrics</a><a href="/healthz">/healthz</a><a href="/readyz">/readyz</a><a href="/docs">/docs</a></span>
+  </div>
+  <div class="grid" id="grid"></div>
+  <footer id="foot"></footer>
+</main>
+<script>
+const grid = document.getElementById('grid');
+const btn = document.getElementById('refresh');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function card(c) {
+  const last = c.last || {};
+  const rate = c.success_rate == null ? '–' : (c.success_rate * 100).toFixed(0) + '%';
+  const fails = c.recent_failures.length
+    ? `<div class="fail">Last failure: ${esc(c.recent_failures[c.recent_failures.length-1].detail)}</div>` : '';
+  return `<div class="card">
+    <div class="head"><span class="name"><span class="dot ${last.ok ? 'ok' : 'bad'}"></span>${esc(c.label)}</span>
+    <span class="tag ${esc(c.breaker_state)}">breaker: ${esc(c.breaker_state.replace('_',' '))}</span></div>
+    <dl>
+      <dt>Result</dt><dd>${esc(last.detail)}</dd>
+      <dt>Latency</dt><dd>${last.latency_ms == null ? '–' : last.latency_ms + ' ms'}</dd>
+      <dt>Attempts</dt><dd>${last.attempts ?? '–'}</dd>
+      <dt>Success</dt><dd>${rate} of ${c.checks} checks</dd>
+    </dl>${fails}</div>`;
+}
+async function load(refresh) {
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/status' + (refresh ? '?refresh=true' : ''));
+    const d = await r.json();
+    document.getElementById('summary').textContent = `${d.healthy}/${d.total} integrations healthy`;
+    grid.innerHTML = d.connectors.map(card).join('');
+    document.getElementById('foot').textContent =
+      `Updated ${new Date().toLocaleTimeString()} · results cached for ${d.cache_ttl_seconds}s · history is in memory and resets when the server restarts`;
+  } catch (e) {
+    document.getElementById('summary').textContent = 'Could not reach /api/status';
+  } finally { btn.disabled = false; }
+}
+btn.onclick = () => load(true);
+load(false);
+setInterval(() => load(false), 30000);
+</script>
+</body>
+</html>
